@@ -1,4 +1,4 @@
-"""Typed Pydantic schemas for evaluation tasks, rubrics, and failure-mode grading."""
+"""Typed Pydantic schemas for evaluation tasks, telemetry, and statistical reports."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ class EvalTask(BaseModel):
 
 
 class TaskGrade(BaseModel):
-    """Per-task deterministic grading output."""
+    """Per-task deterministic grading output with optional runtime telemetry."""
 
     task_id: str
     category: str
@@ -46,10 +46,15 @@ class TaskGrade(BaseModel):
     extracted_value: float | None = None
     missing_concepts: list[str] = Field(default_factory=list)
     notes: str = ""
+    trial: int = Field(default=0, ge=0)
+    latency_ms: float | None = Field(default=None, ge=0.0)
+    prompt_tokens: int = Field(default=0, ge=0)
+    completion_tokens: int = Field(default=0, ge=0)
+    cost_usd: float = Field(default=0.0, ge=0.0)
 
 
 class EvalSummary(BaseModel):
-    """Aggregated benchmark metrics across an entire task suite."""
+    """Aggregated single-trial benchmark metrics across an entire task suite."""
 
     provider_name: str
     total_tasks: int
@@ -59,3 +64,58 @@ class EvalSummary(BaseModel):
     category_accuracy: dict[str, float]
     failure_counts: dict[str, int]
     grades: list[TaskGrade]
+
+
+class TaskTrialStats(BaseModel):
+    """Multi-trial pass@k and pass^k consistency metrics for a single task."""
+
+    task_id: str
+    category: str
+    n_trials: int
+    passed_trials: int
+    pass_at_1: float
+    pass_at_k: float
+    pass_pow_k: float
+
+
+class MultiTrialSummary(BaseModel):
+    """Aggregated multi-trial benchmark summary with telemetry and Wilson 95% CI."""
+
+    run_id: str
+    provider_name: str
+    k: int
+    total_tasks: int
+    total_trials: int
+    pass_at_1: float
+    pass_at_k: float
+    pass_pow_k: float
+    mean_score: float
+    wilson_ci_low: float
+    wilson_ci_high: float
+    mean_latency_ms: float
+    p95_latency_ms: float
+    total_cost_usd: float
+    cost_per_1k_tasks_usd: float
+    resumed_from_cache: int = 0
+    category_accuracy: dict[str, float]
+    failure_counts: dict[str, int]
+    task_stats: list[TaskTrialStats]
+    grades: list[TaskGrade]
+
+
+class ComparisonStats(BaseModel):
+    """Pairwise statistical comparison between two models on shared tasks."""
+
+    model_a: str
+    model_b: str
+    n_paired_tasks: int
+    accuracy_a: float
+    accuracy_b: float
+    delta_accuracy: float
+    bootstrap_ci_low: float
+    bootstrap_ci_high: float
+    a_only_wins: int
+    b_only_wins: int
+    mcnemar_stat: float
+    mcnemar_p_value: float
+    significant: bool

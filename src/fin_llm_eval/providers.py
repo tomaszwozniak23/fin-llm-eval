@@ -1,9 +1,11 @@
-"""Model provider adapters (Mock, local Ollama, and OpenAI-compatible HTTP endpoints)."""
+"""Model provider adapters (Mock, StochasticMock, Ollama, and OpenAI-compatible HTTP endpoints)."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import random
 import urllib.request
 from collections.abc import Sequence
 from typing import Any, Literal, Protocol
@@ -59,6 +61,15 @@ class MockProvider:
                 return json.dumps(
                     {"reasoning": "Divided net income by 12M shares.", "final_answer": 4.17}
                 )
+            if not task_id.startswith("FIN-"):
+                bucket = int(hashlib.sha256(task_id.encode("utf-8")).hexdigest()[:4], 16) % 10
+                if bucket == 0:
+                    return json.dumps(
+                        {
+                            "reasoning": good_reasoning,
+                            "final_answer": round(task.expected_value * 0.01, 4),
+                        }
+                    )
             return json.dumps(
                 {"reasoning": good_reasoning, "final_answer": task.expected_value}
             )
@@ -87,6 +98,19 @@ class MockProvider:
                 return json.dumps(
                     {"reasoning": "Used formula directly.", "final_answer": task.expected_value}
                 )
+            if not task_id.startswith("FIN-"):
+                bucket = int(hashlib.sha256(task_id.encode("utf-8")).hexdigest()[:4], 16) % 5
+                if bucket == 0:
+                    return json.dumps(
+                        {"reasoning": good_reasoning, "final_answer": -task.expected_value}
+                    )
+                if bucket == 1:
+                    return json.dumps(
+                        {
+                            "reasoning": "Rough estimate.",
+                            "final_answer": round(task.expected_value * 1.22, 2),
+                        }
+                    )
             return json.dumps(
                 {"reasoning": good_reasoning, "final_answer": task.expected_value}
             )
@@ -112,8 +136,51 @@ class MockProvider:
                     "final_answer": round(task.expected_value * 1.18, 2),
                 }
             )
+        if not task_id.startswith("FIN-"):
+            bucket = int(hashlib.sha256(task_id.encode("utf-8")).hexdigest()[:4], 16) % 3
+            if bucket == 0:
+                return "Unstructured prose answer without JSON."
+            if bucket == 1:
+                return json.dumps(
+                    {
+                        "reasoning": "Approximated.",
+                        "final_answer": round(task.expected_value * 1.35, 2),
+                    }
+                )
         return json.dumps(
             {"reasoning": good_reasoning, "final_answer": task.expected_value}
+        )
+
+
+class StochasticMockProvider:
+    """Seeded stochastic provider for testing pass@k vs pass^k consistency."""
+
+    def __init__(
+        self,
+        tasks: Sequence[EvalTask],
+        *,
+        name: str = "mock-stochastic",
+        pass_prob: float = 0.75,
+        seed: int = 42,
+    ) -> None:
+        if not (0.0 <= pass_prob <= 1.0):
+            raise ValueError("pass_prob must lie in [0.0, 1.0].")
+        self.name = name
+        self._pass_prob = pass_prob
+        self._by_id = {task.id: task for task in tasks}
+        self._rng = random.Random(seed)
+
+    def generate(self, prompt: str, task_id: str) -> str:
+        task = self._by_id[task_id]
+        concepts = " ".join(group[0] for group in task.concept_groups)
+        good_reasoning = f"Applied {concepts} accurately to compute {task.unit}."
+        if self._rng.random() <= self._pass_prob:
+            return json.dumps({"reasoning": good_reasoning, "final_answer": task.expected_value})
+        return json.dumps(
+            {
+                "reasoning": good_reasoning,
+                "final_answer": round(task.expected_value * 1.25 + 1.0, 3),
+            }
         )
 
 
