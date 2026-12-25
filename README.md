@@ -47,7 +47,7 @@ flowchart LR
 ## Quickstart
 
 ```bash
-git clone [https://github.com/tomaszwozniak23/fin-llm-eval.git](https://github.com/tomaszwozniak23/fin-llm-eval.git)
+git clone https://github.com/tomaszwozniak23/fin-llm-eval.git
 cd fin-llm-eval
 python -m venv .venv
 pip install -e ".[dev]"
