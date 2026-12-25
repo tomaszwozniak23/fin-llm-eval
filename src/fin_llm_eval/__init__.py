@@ -17,6 +17,7 @@ from fin_llm_eval.providers import (
     OllamaProvider,
     OpenAICompatibleProvider,
     StochasticMockProvider,
+    invoke_provider,
 )
 from fin_llm_eval.runner import (
     evaluate_provider,
@@ -33,9 +34,11 @@ from fin_llm_eval.schema import (
     TaskTrialStats,
 )
 from fin_llm_eval.stats import (
+    cluster_bootstrap_ci,
     compare_models,
     mcnemar_test,
     paired_bootstrap_ci,
+    paired_permutation_p_value,
     pass_at_k,
     pass_pow_k,
     wilson_score_interval,
@@ -57,14 +60,17 @@ __all__ = [
     "StochasticMockProvider",
     "TaskGrade",
     "TaskTrialStats",
+    "cluster_bootstrap_ci",
     "compare_models",
     "evaluate_provider",
     "evaluate_provider_async",
     "generate_metamorphic_suite",
     "grade_response",
+    "invoke_provider",
     "load_tasks",
     "mcnemar_test",
     "paired_bootstrap_ci",
+    "paired_permutation_p_value",
     "pass_at_k",
     "pass_pow_k",
     "quant_val_oracle_available",

@@ -1,8 +1,9 @@
-"""Model provider adapters (Mock, StochasticMock, Ollama, and OpenAI-compatible HTTP endpoints)."""
+"""Model provider adapters with sampling temperature and per-trial seed support."""
 
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import os
 import random
@@ -27,6 +28,26 @@ class LLMProvider(Protocol):
     def generate(self, prompt: str, task_id: str) -> str: ...
 
 
+def invoke_provider(
+    provider: LLMProvider,
+    prompt: str,
+    task_id: str,
+    *,
+    temperature: float = 0.0,
+    seed: int | None = None,
+) -> str:
+    """Invoke provider.generate, forwarding temperature and seed when supported."""
+    sig = inspect.signature(provider.generate)
+    params = sig.parameters
+    accepts_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+    kwargs: dict[str, Any] = {}
+    if accepts_var_kw or "temperature" in params:
+        kwargs["temperature"] = temperature
+    if accepts_var_kw or "seed" in params:
+        kwargs["seed"] = seed
+    return provider.generate(prompt, task_id, **kwargs)
+
+
 class MockProvider:
     """Deterministic offline provider simulating realistic LLM failure profiles."""
 
@@ -39,7 +60,15 @@ class MockProvider:
         self._profile = profile
         self._by_id = {task.id: task for task in tasks}
 
-    def generate(self, prompt: str, task_id: str) -> str:
+    def generate(
+        self,
+        prompt: str,
+        task_id: str,
+        *,
+        temperature: float = 0.0,
+        seed: int | None = None,
+    ) -> str:
+        del prompt, temperature, seed
         task = self._by_id[task_id]
         concepts = " ".join(group[0] for group in task.concept_groups)
         good_reasoning = f"Applied {concepts} accurately to compute {task.unit}."
@@ -115,7 +144,6 @@ class MockProvider:
                 {"reasoning": good_reasoning, "final_answer": task.expected_value}
             )
 
-        # Weak baseline profile with broad failure modes
         if task_id == "FIN-001":
             return "The enterprise value is approximately 1550 million USD."
         if task_id in {"FIN-003", "FIN-002", "FIN-008"}:
@@ -167,14 +195,33 @@ class StochasticMockProvider:
             raise ValueError("pass_prob must lie in [0.0, 1.0].")
         self.name = name
         self._pass_prob = pass_prob
+        self._base_seed = seed
         self._by_id = {task.id: task for task in tasks}
         self._rng = random.Random(seed)
 
-    def generate(self, prompt: str, task_id: str) -> str:
+    def generate(
+        self,
+        prompt: str,
+        task_id: str,
+        *,
+        temperature: float = 0.7,
+        seed: int | None = None,
+    ) -> str:
+        del prompt
         task = self._by_id[task_id]
         concepts = " ".join(group[0] for group in task.concept_groups)
         good_reasoning = f"Applied {concepts} accurately to compute {task.unit}."
-        if self._rng.random() <= self._pass_prob:
+
+        if temperature == 0.0:
+            key = f"{self._base_seed}:{task_id}:greedy"
+            draw = random.Random(key).random()
+        elif seed is not None:
+            key = f"{self._base_seed}:{task_id}:{seed}"
+            draw = random.Random(key).random()
+        else:
+            draw = self._rng.random()
+
+        if draw <= self._pass_prob:
             return json.dumps({"reasoning": good_reasoning, "final_answer": task.expected_value})
         return json.dumps(
             {
@@ -192,22 +239,46 @@ class OllamaProvider:
         model: str,
         base_url: str = "http://127.0.0.1:11434",
         timeout: float = 120.0,
+        temperature: float = 0.0,
     ) -> None:
         self.name = f"ollama/{model}"
         self._model = model
         self._url = f"{base_url.rstrip('/')}/api/generate"
         self._timeout = timeout
+        self._default_temperature = temperature
 
-    def generate(self, prompt: str, task_id: str) -> str:
+    def build_payload(
+        self,
+        prompt: str,
+        *,
+        temperature: float | None = None,
+        seed: int | None = None,
+    ) -> dict[str, Any]:
+        """Construct Ollama /api/generate JSON payload with temperature and optional seed."""
+        temp = self._default_temperature if temperature is None else float(temperature)
+        options: dict[str, Any] = {"temperature": temp}
+        if seed is not None:
+            options["seed"] = int(seed)
+        return {
+            "model": self._model,
+            "system": SYSTEM_PROMPT,
+            "prompt": prompt,
+            "format": "json",
+            "stream": False,
+            "options": options,
+        }
+
+    def generate(
+        self,
+        prompt: str,
+        task_id: str,
+        *,
+        temperature: float | None = None,
+        seed: int | None = None,
+    ) -> str:
+        del task_id
         body = json.dumps(
-            {
-                "model": self._model,
-                "system": SYSTEM_PROMPT,
-                "prompt": prompt,
-                "format": "json",
-                "stream": False,
-                "options": {"temperature": 0.0},
-            }
+            self.build_payload(prompt, temperature=temperature, seed=seed)
         ).encode("utf-8")
         req = urllib.request.Request(
             self._url,
@@ -229,6 +300,7 @@ class OpenAICompatibleProvider:
         api_key: str | None = None,
         base_url: str = "https://api.openai.com/v1",
         timeout: float = 60.0,
+        temperature: float = 0.0,
     ) -> None:
         resolved_key = api_key or os.getenv("OPENAI_API_KEY", "")
         if not resolved_key:
@@ -238,18 +310,41 @@ class OpenAICompatibleProvider:
         self._api_key = resolved_key
         self._url = f"{base_url.rstrip('/')}/chat/completions"
         self._timeout = timeout
+        self._default_temperature = temperature
 
-    def generate(self, prompt: str, task_id: str) -> str:
+    def build_payload(
+        self,
+        prompt: str,
+        *,
+        temperature: float | None = None,
+        seed: int | None = None,
+    ) -> dict[str, Any]:
+        """Construct OpenAI-compatible chat completion JSON payload."""
+        temp = self._default_temperature if temperature is None else float(temperature)
+        payload: dict[str, Any] = {
+            "model": self._model,
+            "temperature": temp,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": prompt},
+            ],
+        }
+        if seed is not None:
+            payload["seed"] = int(seed)
+        return payload
+
+    def generate(
+        self,
+        prompt: str,
+        task_id: str,
+        *,
+        temperature: float | None = None,
+        seed: int | None = None,
+    ) -> str:
+        del task_id
         body = json.dumps(
-            {
-                "model": self._model,
-                "temperature": 0.0,
-                "response_format": {"type": "json_object"},
-                "messages": [
-                    {"role": "system", "content": SYSTEM_PROMPT},
-                    {"role": "user", "content": prompt},
-                ],
-            }
+            self.build_payload(prompt, temperature=temperature, seed=seed)
         ).encode("utf-8")
         req = urllib.request.Request(
             self._url,

@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 
 class FailureMode(StrEnum):
-    """Deterministic error taxonomy for financial reasoning failures."""
+    """Deterministic error taxonomy for financial reasoning and runtime failures."""
 
     NONE = "none"
     FORMAT_VIOLATION = "format_violation"
@@ -17,6 +17,7 @@ class FailureMode(StrEnum):
     SIGN_ERROR = "sign_error"
     ARITHMETIC_ERROR = "arithmetic_error"
     CONSTRAINT_VIOLATION = "constraint_violation"
+    PROVIDER_ERROR = "provider_error"
 
 
 class EvalTask(BaseModel):
@@ -73,25 +74,30 @@ class TaskTrialStats(BaseModel):
     category: str
     n_trials: int
     passed_trials: int
+    provider_error_trials: int = 0
     pass_at_1: float
     pass_at_k: float
     pass_pow_k: float
 
 
 class MultiTrialSummary(BaseModel):
-    """Aggregated multi-trial benchmark summary with telemetry and Wilson 95% CI."""
+    """Aggregated multi-trial benchmark summary with task-clustered bootstrap CI."""
 
     run_id: str
     provider_name: str
     k: int
+    temperature: float
     total_tasks: int
+    evaluated_tasks: int
     total_trials: int
+    evaluated_trials: int
+    provider_error_trials: int = 0
     pass_at_1: float
     pass_at_k: float
     pass_pow_k: float
     mean_score: float
-    wilson_ci_low: float
-    wilson_ci_high: float
+    ci_low: float
+    ci_high: float
     mean_latency_ms: float
     p95_latency_ms: float
     total_cost_usd: float
@@ -104,7 +110,7 @@ class MultiTrialSummary(BaseModel):
 
 
 class ComparisonStats(BaseModel):
-    """Pairwise statistical comparison between two models on shared tasks."""
+    """Pairwise statistical comparison between two models across all trials of shared tasks."""
 
     model_a: str
     model_b: str
@@ -116,6 +122,8 @@ class ComparisonStats(BaseModel):
     bootstrap_ci_high: float
     a_only_wins: int
     b_only_wins: int
+    test_method: Literal["mcnemar", "paired_permutation"]
     mcnemar_stat: float
+    p_value: float
     mcnemar_p_value: float
     significant: bool

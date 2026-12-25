@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import TracebackType
 
-from fin_llm_eval.schema import TaskGrade
+from fin_llm_eval.schema import FailureMode, TaskGrade
 
 
 class EvalStore:
@@ -43,8 +43,11 @@ class EvalStore:
         trial: int,
         raw_output: str,
         grade: TaskGrade,
-    ) -> None:
-        """Persist a single graded trial idempotently."""
+    ) -> bool:
+        """Persist a single graded trial idempotently; skip transient provider errors."""
+        if grade.failure_mode == FailureMode.PROVIDER_ERROR:
+            return False
+
         now_iso = datetime.now(UTC).isoformat(timespec="seconds")
         self._conn.execute(
             """
@@ -59,9 +62,10 @@ class EvalStore:
             (run_id, provider_name, task_id, trial, raw_output, grade.model_dump_json(), now_iso),
         )
         self._conn.commit()
+        return True
 
     def load_results(self, run_id: str, provider_name: str) -> dict[tuple[str, int], TaskGrade]:
-        """Load all previously checkpointed grades for a (run_id, provider_name) pair."""
+        """Load cached grades for a (run_id, provider_name), ignoring any provider errors."""
         cur = self._conn.execute(
             """
             SELECT task_id, trial, grade_json
@@ -72,7 +76,10 @@ class EvalStore:
         )
         loaded: dict[tuple[str, int], TaskGrade] = {}
         for task_id, trial, grade_json in cur.fetchall():
-            loaded[(str(task_id), int(trial))] = TaskGrade.model_validate_json(str(grade_json))
+            grade = TaskGrade.model_validate_json(str(grade_json))
+            if grade.failure_mode == FailureMode.PROVIDER_ERROR:
+                continue
+            loaded[(str(task_id), int(trial))] = grade
         return loaded
 
     def list_runs(self) -> list[str]:

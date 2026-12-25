@@ -70,6 +70,8 @@ def build_parser() -> argparse.ArgumentParser:
     bench_cmd.add_argument("--dataset", type=Path, default=DEFAULT_DATASET)
     bench_cmd.add_argument("--run-id", type=str, default="bench-run")
     bench_cmd.add_argument("--k", type=int, default=3)
+    bench_cmd.add_argument("--temperature", type=float, default=None)
+    bench_cmd.add_argument("--seed", type=int, default=42)
     bench_cmd.add_argument("--concurrency", type=int, default=4)
     bench_cmd.add_argument("--checkpoint-db", type=Path, default=None)
     bench_cmd.add_argument("--no-resume", action="store_true")
@@ -162,6 +164,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         cfg = AsyncEvalConfig(
             run_id=args.run_id,
             k=args.k,
+            temperature=args.temperature,
+            base_seed=args.seed,
             max_concurrency=args.concurrency,
             checkpoint_db=args.checkpoint_db,
             resume=not args.no_resume,
