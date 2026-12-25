@@ -1,4 +1,4 @@
-"""Deterministic JSON extraction, tolerance checks, and failure-mode classification."""
+"""Deterministic JSON extraction, numeric/step verification, and failure-mode classification."""
 
 from __future__ import annotations
 
@@ -76,8 +76,40 @@ def _find_missing_concepts(reasoning: str, concept_groups: list[list[str]]) -> l
     return missing
 
 
+def _verify_expected_steps(
+    payload: dict[str, Any],
+    task: EvalTask,
+) -> dict[str, str]:
+    """Verify numeric intermediate steps when required or provided by the model."""
+    if not task.expected_steps:
+        return {}
+
+    raw_steps = payload.get("steps")
+    if not isinstance(raw_steps, dict):
+        if task.require_steps:
+            return {k: "missing required 'steps' object" for k in task.expected_steps}
+        return {}
+
+    errors: dict[str, str] = {}
+    step_rel = max(task.rel_tol * 2.0, 0.02)
+    step_abs = max(task.abs_tol, 0.1)
+
+    for step_name, expected_val in task.expected_steps.items():
+        if step_name not in raw_steps:
+            if task.require_steps:
+                errors[step_name] = f"missing step (expected {expected_val:.4g})"
+            continue
+        actual_step = _coerce_float(raw_steps[step_name])
+        if actual_step is None:
+            errors[step_name] = f"non-numeric step (expected {expected_val:.4g})"
+            continue
+        if not _is_within_tolerance(actual_step, expected_val, step_rel, step_abs):
+            errors[step_name] = f"got {actual_step:.4g}, expected {expected_val:.4g}"
+    return errors
+
+
 def grade_response(task: EvalTask, raw_output: str) -> TaskGrade:
-    """Deterministically grade an LLM response against numeric and rubric checks."""
+    """Deterministically grade an LLM response against numeric, step, and rubric checks."""
     payload = extract_json_payload(raw_output)
     if payload is None or "final_answer" not in payload:
         return TaskGrade(
@@ -107,9 +139,10 @@ def grade_response(task: EvalTask, raw_output: str) -> TaskGrade:
     reasoning_raw = payload.get("reasoning", "")
     reasoning = reasoning_raw if isinstance(reasoning_raw, str) else str(reasoning_raw)
     missing_concepts = _find_missing_concepts(reasoning, task.concept_groups)
+    step_errors = _verify_expected_steps(payload, task)
     num_ok = _is_within_tolerance(actual, task.expected_value, task.rel_tol, task.abs_tol)
 
-    if num_ok and not missing_concepts:
+    if num_ok and not missing_concepts and not step_errors:
         return TaskGrade(
             task_id=task.id,
             category=task.category,
@@ -119,10 +152,15 @@ def grade_response(task: EvalTask, raw_output: str) -> TaskGrade:
             failure_mode=FailureMode.NONE,
             expected_value=task.expected_value,
             extracted_value=actual,
-            notes="Exact numeric match and full rubric concept coverage.",
+            notes="Exact numeric match and full verification passed.",
         )
 
-    if num_ok and missing_concepts:
+    if num_ok and (missing_concepts or step_errors):
+        detail = (
+            f"Intermediate step mismatch: {step_errors}"
+            if step_errors
+            else "Numeric answer passed, but required reasoning rubric concepts were missing."
+        )
         return TaskGrade(
             task_id=task.id,
             category=task.category,
@@ -133,7 +171,8 @@ def grade_response(task: EvalTask, raw_output: str) -> TaskGrade:
             expected_value=task.expected_value,
             extracted_value=actual,
             missing_concepts=missing_concepts,
-            notes="Numeric answer passed, but required reasoning rubric concepts were missing.",
+            step_errors=step_errors,
+            notes=detail,
         )
 
     if task.expected_value != 0.0 and _is_within_tolerance(
@@ -149,6 +188,7 @@ def grade_response(task: EvalTask, raw_output: str) -> TaskGrade:
             expected_value=task.expected_value,
             extracted_value=actual,
             missing_concepts=missing_concepts,
+            step_errors=step_errors,
             notes="Correct magnitude with inverted sign.",
         )
 
@@ -163,6 +203,7 @@ def grade_response(task: EvalTask, raw_output: str) -> TaskGrade:
             expected_value=task.expected_value,
             extracted_value=actual,
             missing_concepts=missing_concepts,
+            step_errors=step_errors,
             notes="Numeric output is off by a decimal/unit scale factor.",
         )
 
@@ -176,5 +217,6 @@ def grade_response(task: EvalTask, raw_output: str) -> TaskGrade:
         expected_value=task.expected_value,
         extracted_value=actual,
         missing_concepts=missing_concepts,
+        step_errors=step_errors,
         notes="Numeric value outside tolerance threshold.",
     )

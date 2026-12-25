@@ -7,11 +7,13 @@ import asyncio
 from collections.abc import Sequence
 from pathlib import Path
 
+from fin_llm_eval.analysis import render_error_analysis_markdown
 from fin_llm_eval.async_runner import (
     AsyncEvalConfig,
     evaluate_provider_async,
     render_advanced_markdown_report,
 )
+from fin_llm_eval.benchmark_105 import build_benchmark_105
 from fin_llm_eval.metamorphic import (
     generate_metamorphic_suite,
     quant_val_oracle_available,
@@ -65,7 +67,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     bench_cmd = sub.add_parser(
         "bench",
-        help="Run async multi-trial benchmark (pass@k, pass^k, SQLite checkpoint, McNemar)",
+        help="Run async multi-trial benchmark (pass@k, pass^k, SQLite checkpoint, error analysis)",
     )
     bench_cmd.add_argument("--dataset", type=Path, default=DEFAULT_DATASET)
     bench_cmd.add_argument("--run-id", type=str, default="bench-run")
@@ -76,11 +78,18 @@ def build_parser() -> argparse.ArgumentParser:
     bench_cmd.add_argument("--checkpoint-db", type=Path, default=None)
     bench_cmd.add_argument("--no-resume", action="store_true")
     bench_cmd.add_argument("--ollama-models", type=str, nargs="*", default=None)
+    bench_cmd.add_argument("--openai-models", type=str, nargs="*", default=None)
+    bench_cmd.add_argument("--base-url", type=str, default=None)
     bench_cmd.add_argument("--output", type=Path, default=None)
 
     gen_cmd = sub.add_parser(
         "generate",
-        help="Generate fresh metamorphic RLVR financial tasks (anti-contamination)",
+        help="Generate metamorphic or full 105-task multi-domain financial benchmark",
+    )
+    gen_cmd.add_argument(
+        "--preset",
+        choices=["metamorphic", "benchmark-105"],
+        default="metamorphic",
     )
     gen_cmd.add_argument("--n-per-template", type=int, default=4)
     gen_cmd.add_argument("--seed", type=int, default=42)
@@ -116,13 +125,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
     if args.command == "generate":
-        generated = generate_metamorphic_suite(
-            n_per_template=args.n_per_template,
-            seed=args.seed,
-        )
+        if args.preset == "benchmark-105":
+            generated = build_benchmark_105(seed=args.seed)
+        else:
+            generated = generate_metamorphic_suite(
+                n_per_template=args.n_per_template,
+                seed=args.seed,
+            )
         save_tasks_jsonl(generated, args.output)
         oracle_src = "quant-val-engine" if quant_val_oracle_available() else "built-in oracle"
-        print(f"Generated {len(generated)} tasks ({oracle_src}) -> {args.output}")
+        print(f"Generated {len(generated)} tasks ({args.preset}, {oracle_src}) -> {args.output}")
         return 0
 
     tasks = load_tasks(args.dataset)
@@ -152,15 +164,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.command == "bench":
-        bench_providers: list[LLMProvider]
+        bench_providers: list[LLMProvider] = []
         if args.ollama_models:
-            bench_providers = [OllamaProvider(model=m) for m in args.ollama_models]
-        else:
+            ol_url = args.base_url or "http://127.0.0.1:11434"
+            bench_providers.extend(
+                OllamaProvider(model=m, base_url=ol_url) for m in args.ollama_models
+            )
+        if args.openai_models:
+            oai_url = args.base_url or "https://api.openai.com/v1"
+            bench_providers.extend(
+                OpenAICompatibleProvider(model=m, base_url=oai_url) for m in args.openai_models
+            )
+        if not bench_providers:
             bench_providers = [
                 MockProvider(tasks, profile="weak"),
                 MockProvider(tasks, profile="mid"),
                 MockProvider(tasks, profile="strong"),
             ]
+
         cfg = AsyncEvalConfig(
             run_id=args.run_id,
             k=args.k,
@@ -184,7 +205,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             for cand in multi_summaries[1:]:
                 comparisons.append(compare_models(base, cand))
 
-        adv_report = render_advanced_markdown_report(multi_summaries, comparisons)
+        adv_report = (
+            render_advanced_markdown_report(multi_summaries, comparisons)
+            + "\n"
+            + render_error_analysis_markdown(multi_summaries)
+        )
         if args.output is not None:
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(adv_report, encoding="utf-8", newline="\n")

@@ -1,10 +1,12 @@
 """Deterministic RLVR benchmark, async harness, and statistical grader for financial LLMs."""
 
+from fin_llm_eval.analysis import render_error_analysis_markdown
 from fin_llm_eval.async_runner import (
     AsyncEvalConfig,
     evaluate_provider_async,
     render_advanced_markdown_report,
 )
+from fin_llm_eval.benchmark_105 import build_benchmark_105
 from fin_llm_eval.graders import grade_response
 from fin_llm_eval.metamorphic import (
     generate_metamorphic_suite,
@@ -61,6 +63,7 @@ __all__ = [
     "TaskGrade",
     "TaskTrialStats",
     "cluster_bootstrap_ci",
+    "build_benchmark_105",
     "compare_models",
     "evaluate_provider",
     "evaluate_provider_async",
@@ -75,6 +78,7 @@ __all__ = [
     "pass_pow_k",
     "quant_val_oracle_available",
     "render_advanced_markdown_report",
+    "render_error_analysis_markdown",
     "render_markdown_report",
     "save_tasks_jsonl",
     "wilson_score_interval",

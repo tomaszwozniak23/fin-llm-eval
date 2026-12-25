@@ -32,6 +32,8 @@ class EvalTask(BaseModel):
     rel_tol: float = Field(default=0.01, ge=0.0)
     abs_tol: float = Field(default=0.05, ge=0.0)
     concept_groups: list[list[str]] = Field(default_factory=list)
+    expected_steps: dict[str, float] = Field(default_factory=dict)
+    require_steps: bool = False
 
 
 class TaskGrade(BaseModel):
@@ -46,6 +48,7 @@ class TaskGrade(BaseModel):
     expected_value: float
     extracted_value: float | None = None
     missing_concepts: list[str] = Field(default_factory=list)
+    step_errors: dict[str, str] = Field(default_factory=dict)
     notes: str = ""
     trial: int = Field(default=0, ge=0)
     latency_ms: float | None = Field(default=None, ge=0.0)
