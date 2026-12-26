@@ -137,14 +137,14 @@ def build_benchmark_105(seed: int = 2026) -> list[EvalTask]:
     # 2. Equity Valuation — DCF (15 tasks backed by quant-val-engine oracle)
     for i in range(1, 16):
         diff = _diff_for_index(i)
-        years = 3 if i <= 5 else (4 if i <= 10 else 5)
+        years: float = 3 if i <= 5 else (4 if i <= 10 else 5)
         base_fcf = round(rng.uniform(50.0, 320.0), 1)
         growth = round(rng.uniform(0.04, 0.14), 3)
         wacc = round(rng.uniform(0.085, 0.125), 3)
         tg = round(rng.uniform(0.02, 0.035), 3)
         net_debt = round(rng.uniform(-150.0, 450.0), 1)
         shares = round(rng.uniform(10.0, 80.0), 1)
-        price = _oracle_dcf_price(base_fcf, growth, years, wacc, tg, net_debt, shares)
+        price = _oracle_dcf_price(base_fcf, growth, int(years), wacc, tg, net_debt, shares)
         fcf_last = base_fcf * ((1.0 + growth) ** years)
         tv = (fcf_last * (1.0 + tg)) / (wacc - tg)
         tasks.append(

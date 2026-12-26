@@ -69,3 +69,16 @@ ruff check src tests
 mypy src
 pytest -v
 ```
+
+<!-- EMPIRICAL_BASELINE_START -->
+## Empirical Baseline: Local 3B-4B Models (Ollama, Zero Tool Use)
+
+Partial checkpoint evaluation on `datasets/fin_tasks_105.jsonl` (no calculator / Python execution; full breakdown in [`results/local_3b_4b_baseline.md`](results/local_3b_4b_baseline.md)):
+
+| Model | Evaluated | Exact Pass | Pass Rate | JSON Compliance | Top Failure Mode |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| `ollama/gemma3:4b` | 55/105 | 4 | 7.3% | 100.0% | `arithmetic_error` (51) |
+| `ollama/llama3.2:3b` | 104/105 | 2 | 1.9% | 97.1% | `arithmetic_error` (96) |
+
+**Key takeaway (overlapping 55 tasks):** Small local models reliably obey strict JSON schemas (**97-100%** compliance), yet collapse on multi-step financial math (**7.3%** vs **0.0%** head-to-head; **0/11** on `dcf_valuation` and **0/14** on `fixed_income`), with `llama3.2:3b` also triggering `unit_mismatch` scale errors (e.g., returning billions instead of millions). Schema compliance alone gives a false sense of reliability without deterministic numeric verification (RLVR) or code execution.
+<!-- EMPIRICAL_BASELINE_END -->

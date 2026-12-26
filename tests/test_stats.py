@@ -74,8 +74,12 @@ def test_compare_models_uses_all_trials_not_only_trial_zero() -> None:
             del prompt, temperature
             task = self._by_id[task_id]
             concepts = " ".join(g[0] for g in task.concept_groups)
-            good = json.dumps({"reasoning": f"Used {concepts}.", "final_answer": task.expected_value})
-            bad = json.dumps({"reasoning": "wrong", "final_answer": task.expected_value * 3.0 + 7.0})
+            good = json.dumps(
+                {"reasoning": f"Used {concepts}.", "final_answer": task.expected_value}
+            )
+            bad = json.dumps(
+                {"reasoning": "wrong", "final_answer": task.expected_value * 3.0 + 7.0}
+            )
             # Both models pass trial 0 (seed == 42); they diverge on trials 1..3
             if seed == 42:
                 return good

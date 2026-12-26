@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Sequence
+from typing import Any
 
 from fin_llm_eval.schema import FailureMode, MultiTrialSummary, TaskGrade
 
@@ -36,8 +37,8 @@ def render_error_analysis_markdown(
                 continue
             by_diff[g.difficulty].append(g.passed)
 
-        def _fmt(diff_key: str) -> str:
-            vals = by_diff.get(diff_key, [])
+        def _fmt(diff_key: str, _buckets: Any = by_diff) -> str:
+            vals = _buckets.get(diff_key, [])
             if not vals:
                 return "—"
             return f"{sum(vals) / len(vals):.1%} ({sum(vals)}/{len(vals)})"

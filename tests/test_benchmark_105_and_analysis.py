@@ -80,7 +80,8 @@ def test_numeric_step_verification_catches_bad_intermediate_math() -> None:
 
 def test_error_analysis_report_and_cli_generate_105(tmp_path: Path) -> None:
     ds = tmp_path / "fin_tasks_105.jsonl"
-    assert main(["generate", "--preset", "benchmark-105", "--seed", "2026", "--output", str(ds)]) == 0
+    rc = main(["generate", "--preset", "benchmark-105", "--seed", "2026", "--output", str(ds)])
+    assert rc == 0
     tasks = load_tasks(ds)
     assert len(tasks) == 105
 
